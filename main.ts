@@ -24,12 +24,26 @@ const source = new URL('./entry.png', import.meta.url);
 const target = join(outDir, 'entry.png');
 copyFileSync(source, target);
 
+// Verify the copy landed intact: compare the written file byte for byte
+// against the source, so a truncated or corrupted copy is caught here
+// instead of silently reaching the judge. A mismatch is a hard error.
+const sourceBytes = readFileSync(source);
+const copiedBytes = readFileSync(target);
+if (!sourceBytes.equals(copiedBytes)) {
+  console.error(
+    `main.ts: copy mismatch — wrote ${copiedBytes.length} bytes, source is ${sourceBytes.length} bytes`
+  );
+  process.exit(1);
+}
+
 // Local sanity checks, mirroring the gate's limits: the file must be a whole
 // PNG no bigger than 1 MiB and no wider or taller than 1024 px. A failure
 // here is reported on stderr; the copy above has already happened either way.
-const bytes = readFileSync(target);
+const bytes = copiedBytes;
 const size = statSync(target).size;
 const problems: string[] = [];
+let width = 0;
+let height = 0;
 
 if (size > MAX_BYTES) {
   problems.push(`entry.png is ${size} bytes, over the ${MAX_BYTES} byte cap`);
@@ -42,8 +56,8 @@ const isPng =
 if (!isPng) {
   problems.push('entry.png is not a PNG file');
 } else {
-  const width = bytes.readUInt32BE(16);
-  const height = bytes.readUInt32BE(20);
+  width = bytes.readUInt32BE(16);
+  height = bytes.readUInt32BE(20);
   if (width > MAX_SIDE || height > MAX_SIDE) {
     problems.push(`entry.png is ${width}x${height} px, over the ${MAX_SIDE}x${MAX_SIDE} cap`);
   }
@@ -53,3 +67,6 @@ if (!isPng) {
 }
 
 for (const problem of problems) console.error(`main.ts: ${problem}`);
+if (problems.length === 0) {
+  console.log(`main.ts: wrote ${size} bytes (${width}x${height} px) to ${target}`);
+}
